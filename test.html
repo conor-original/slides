@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 個人助理系統架構</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: rgba(255,255,255,0.06);
+    --line: rgba(255,255,255,0.14);
+    --text: #eef1f8;
+    --muted: #9aa4bf;
+    --a1: #7c9cff;
+    --a2: #4fd1c5;
+    --a3: #f6ad55;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    background: radial-gradient(1200px 700px at 15% 10%, #1b2550 0%, transparent 60%),
+                radial-gradient(900px 600px at 90% 90%, #0f3b3a 0%, transparent 60%),
+                var(--bg);
+    color: var(--text);
+  }
+  .deck { position: relative; width: 100vw; height: 100vh; }
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: clamp(24px, 6vw, 96px);
+    opacity: 0; transform: translateX(40px);
+    transition: opacity .5s ease, transform .5s ease;
+    pointer-events: none;
+  }
+  .slide.active { opacity: 1; transform: none; pointer-events: auto; }
+  .slide.prev { transform: translateX(-40px); }
+  .eyebrow { color: var(--a2); letter-spacing: .2em; font-size: clamp(12px, 1.2vw, 15px); font-weight: 600; text-transform: uppercase; margin-bottom: 16px; }
+  h1 { font-size: clamp(34px, 6vw, 76px); line-height: 1.1; font-weight: 800; }
+  h1 .grad { background: linear-gradient(90deg, var(--a1), var(--a2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h2 { font-size: clamp(26px, 3.6vw, 46px); font-weight: 800; margin-bottom: clamp(18px, 3vh, 36px); }
+  .lead { color: var(--muted); font-size: clamp(16px, 1.8vw, 22px); margin-top: 20px; max-width: 46em; line-height: 1.6; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); padding: 8px 16px; border-radius: 999px; font-size: clamp(13px, 1.2vw, 16px); }
+
+  /* Architecture diagram */
+  .arch { display: grid; grid-template-rows: auto auto auto; gap: clamp(10px, 2vh, 20px); }
+  .layer { display: grid; grid-template-columns: clamp(90px, 12vw, 160px) 1fr; gap: 16px; align-items: stretch; }
+  .layer-label { display: flex; align-items: center; font-weight: 700; color: var(--muted); font-size: clamp(13px, 1.3vw, 16px); }
+  .layer-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .box {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 14px;
+    padding: clamp(10px, 1.6vh, 18px) 16px; cursor: pointer;
+    transition: transform .2s, border-color .2s, background .2s;
+  }
+  .box:hover, .box.on { transform: translateY(-3px); border-color: var(--a1); background: rgba(124,156,255,0.12); }
+  .box b { display: block; font-size: clamp(14px, 1.4vw, 18px); }
+  .box span { color: var(--muted); font-size: clamp(12px, 1.1vw, 14px); }
+  .l-core .box { border-color: rgba(79,209,197,.5); }
+  .l-tool .box { border-color: rgba(246,173,85,.45); }
+  .detail { margin-top: clamp(14px, 2.5vh, 26px); min-height: 3.2em; color: var(--text); font-size: clamp(14px, 1.4vw, 18px); border-left: 3px solid var(--a2); padding-left: 14px; }
+
+  /* Flow */
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .step { position: relative; border: 1px solid var(--line); background: var(--panel); border-radius: 16px; padding: clamp(14px, 2.4vh, 24px); opacity: 0; transform: translateY(16px); transition: all .45s ease; }
+  .slide.active .step { opacity: 1; transform: none; }
+  .slide.active .step:nth-child(2) { transition-delay: .12s; }
+  .slide.active .step:nth-child(3) { transition-delay: .24s; }
+  .slide.active .step:nth-child(4) { transition-delay: .36s; }
+  .num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: linear-gradient(135deg, var(--a1), var(--a2)); color: #0b1020; margin-bottom: 12px; }
+  .step h3 { font-size: clamp(16px, 1.6vw, 20px); margin-bottom: 8px; }
+  .step p { color: var(--muted); font-size: clamp(13px, 1.2vw, 15px); line-height: 1.6; }
+  .example { margin-top: clamp(18px, 3vh, 32px); padding: 16px 20px; border-radius: 14px; background: rgba(79,209,197,.08); border: 1px dashed rgba(79,209,197,.5); font-size: clamp(14px, 1.3vw, 17px); line-height: 1.6; }
+  .example em { color: var(--a2); font-style: normal; font-weight: 700; }
+
+  /* Nav */
+  .nav { position: fixed; bottom: 20px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 14px; z-index: 10; }
+  .nav button { background: var(--panel); border: 1px solid var(--line); color: var(--text); width: 40px; height: 40px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+  .nav button:hover { border-color: var(--a1); }
+  .dots { display: flex; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); cursor: pointer; border: 0; }
+  .dot.on { background: var(--a2); width: 24px; border-radius: 6px; }
+  .progress { position: fixed; top: 0; left: 0; height: 3px; background: linear-gradient(90deg, var(--a1), var(--a2)); transition: width .4s ease; z-index: 10; }
+  .counter { position: fixed; top: 16px; right: 22px; color: var(--muted); font-size: 13px; z-index: 10; }
+
+  @media (max-width: 760px) {
+    .flow { grid-template-columns: 1fr 1fr; }
+    .layer { grid-template-columns: 1fr; }
+    .layer-label { margin-bottom: -6px; }
+    .slide { justify-content: flex-start; padding-top: 56px; overflow-y: auto; padding-bottom: 90px; }
+  }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="counter" id="counter"></div>
+
+<main class="deck" id="deck">
+  <!-- Slide 1 -->
+  <section class="slide">
+    <div class="eyebrow">System Architecture</div>
+    <h1>AI 個人助理<br><span class="grad">系統架構</span></h1>
+    <p class="lead">以 Claude 為核心大腦，串接 Notion、Google Calendar 與 GitHub，把「筆記 → 排程 → 產出」變成一條自動化的工作流。</p>
+    <div class="chips">
+      <div class="chip">📝 筆記歸納</div>
+      <div class="chip">📅 智慧排程</div>
+      <div class="chip">🖥️ HTML 簡報</div>
+      <div class="chip">📸 IG 選題</div>
+    </div>
+  </section>
+
+  <!-- Slide 2 -->
+  <section class="slide">
+    <div class="eyebrow">三層架構</div>
+    <h2>輸入層 · 大腦層 · 工具層</h2>
+    <div class="arch">
+      <div class="layer">
+        <div class="layer-label">① 輸入層</div>
+        <div class="layer-items">
+          <div class="box" data-d="透過專案對話直接下指令，例如「幫我排下週複習」或「把這篇筆記做成簡報」。"><b>對話指令</b><span>自然語言需求</span></div>
+          <div class="box" data-d="讀取 Notion 裡的筆記與逐字稿，作為歸納與企劃的原始素材。"><b>Notion 筆記</b><span>逐字稿、靈感</span></div>
+        </div>
+      </div>
+      <div class="layer l-core">
+        <div class="layer-label">② 大腦層</div>
+        <div class="layer-items">
+          <div class="box" data-d="Claude 負責理解需求、歸納重點、標註痛點與洞察，並拆解出下一步行動清單。"><b>Claude 核心</b><span>理解・歸納・決策</span></div>
+          <div class="box" data-d="專案記憶保存個人偏好與預設值（如預設時段 19:00–21:00、預設地點），下次不必重講。"><b>專案記憶</b><span>偏好與預設參數</span></div>
+        </div>
+      </div>
+      <div class="layer l-tool">
+        <div class="layer-label">③ 工具層</div>
+        <div class="layer-items">
+          <div class="box" data-d="先查詢空檔，再寫入行程；未指定時套用預設時段與地點。"><b>Google Calendar</b><span>查空檔・建行程</span></div>
+          <div class="box" data-d="把整理好的重點、標籤與行動清單寫回 Notion 頁面或資料庫。"><b>Notion 寫回</b><span>標籤・行動清單</span></div>
+          <div class="box" data-d="產出單頁式 HTML 簡報並推送到 GitHub，透過 GitHub Pages 取得線上網址。"><b>GitHub Pages</b><span>簡報發布</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="detail" id="detail">👆 點擊任一區塊查看說明</div>
+  </section>
+
+  <!-- Slide 3 -->
+  <section class="slide">
+    <div class="eyebrow">運作流程</div>
+    <h2>一個指令，四個步驟</h2>
+    <div class="flow">
+      <div class="step"><div class="num">1</div><h3>接收</h3><p>從對話或 Notion 取得需求與素材。</p></div>
+      <div class="step"><div class="num">2</div><h3>理解</h3><p>Claude 歸納重點、判斷要動用哪些工具。</p></div>
+      <div class="step"><div class="num">3</div><h3>執行</h3><p>查日曆空檔、寫入 Notion、產生簡報或 IG 文案。</p></div>
+      <div class="step"><div class="num">4</div><h3>回報</h3><p>回傳結果與連結，並記住偏好供下次使用。</p></div>
+    </div>
+    <div class="example">
+      範例：「把這篇讀書筆記做成簡報，並排下週三複習」<br>
+      → <em>讀 Notion</em> → <em>歸納重點</em> → <em>產出 HTML 簡報並發布</em> → <em>查空檔、建立 19:00–21:00 複習行程</em>
+    </div>
+  </section>
+</main>
+
+<nav class="nav">
+  <button id="prevBtn" aria-label="上一頁">‹</button>
+  <div class="dots" id="dots"></div>
+  <button id="nextBtn" aria-label="下一頁">›</button>
+</nav>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dotsEl = document.getElementById('dots');
+  let current = 0;
+
+  slides.forEach((_, i) => {
+    const d = document.createElement('button');
+    d.className = 'dot';
+    d.setAttribute('aria-label', '第 ' + (i + 1) + ' 頁');
+    d.addEventListener('click', () => go(i));
+    dotsEl.appendChild(d);
+  });
+
+  function go(i) {
+    current = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, idx) => {
+      s.classList.toggle('active', idx === current);
+      s.classList.toggle('prev', idx < current);
+    });
+    dotsEl.querySelectorAll('.dot').forEach((d, idx) => d.classList.toggle('on', idx === current));
+    document.getElementById('progress').style.width = ((current + 1) / slides.length * 100) + '%';
+    document.getElementById('counter').textContent = (current + 1) + ' / ' + slides.length;
+  }
+
+  document.getElementById('prevBtn').addEventListener('click', () => go(current - 1));
+  document.getElementById('nextBtn').addEventListener('click', () => go(current + 1));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(current + 1); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(current - 1); }
+  });
+
+  let touchX = null;
+  document.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) go(current + (dx < 0 ? 1 : -1));
+    touchX = null;
+  });
+
+  const detail = document.getElementById('detail');
+  document.querySelectorAll('.box').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.box').forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+      detail.textContent = b.dataset.d;
+    });
+  });
+
+  go(0);
+</script>
+</body>
+</html>
